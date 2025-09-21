@@ -1,0 +1,156 @@
+---
+alwaysApply: true
+---
+
+# Cursor MDC Rules — Jurykit (2025)
+
+project.name: "jurykit"
+project.languages: ["python", "typescript"]
+project.env: ["dev", "test", "prod"]
+
+editor.guidance:
+  - Keep messages concise; only format code blocks and file paths when relevant.
+  - Use backticks for file/dir/function names and a single [file.md] citation when required by prompts.
+
+coding.standards:
+  python:
+    env_manager: uv
+    commands:
+      create_env: "uv venv"
+      install: "uv pip install -e .[dev] || uv pip install -r requirements.txt"
+      test: "uv run pytest -q"
+    lint: "ruff ."
+    format: "black ."
+    types: "mypy --strict"
+    validation: "pydantic>=2"
+  typescript:
+    node: "lts"
+    test: "vitest run --coverage || jest --coverage"
+    lint: "eslint ."
+    format: "prettier --check ."
+    types: "tsc --noEmit"
+
+tdd.workflow:
+  - step: write_failing_test
+  - step: run_tests_and_fail
+  - step: implement_min_change
+  - step: refactor
+  - step: add_safety_nets
+  - step: document
+  - step: review_and_ship
+
+repos.structure:
+  dirs:
+    - "src/|apps/"
+    - "packages/|libs/"
+    - "tests/"
+    - "prompts/"
+    - "reports/"
+    - "docs/"
+    - "scripts/"
+    - ".cursor/"
+
+ci.gates:
+  policy_compliance:
+    metric: PolicyComplianceRate
+    target: ">=0.90"
+    risky_win_guard: true
+  quality:
+    lint: true
+    types: true
+    tests: true
+
+review.checklists:
+  pr:
+    - tests_pass
+    - lint_type_pass
+    - no_duplication
+    - docs_updated_if_needed
+    - ci_green
+
+mocking.policy:
+  tests_only: true
+  no_fake_data_in_runtime: true
+
+environments:
+  respect: ["dev", "test", "prod"]
+  no_hardcoded_env_paths: true
+# Cursor MDC Rules — Jurykit (2025)
+
+project.name: "jurykit"
+project.languages: ["python", "typescript"]
+project.env: ["dev", "test", "prod"]
+
+editor.guidance:
+  - Keep messages concise; only format code blocks and file paths when relevant.
+  - Use backticks for file/dir/function names and a single [file.md] citation when required by prompts.
+
+coding.standards:
+  python:
+    env_manager: uv
+    commands:
+      create_env: "uv venv"
+      install: "uv pip install -e .[dev] || uv pip install -r requirements.txt"
+      test: "uv run pytest -q"
+    lint: "ruff ."
+    format: "black ."
+    types: "mypy --strict"
+  typescript:
+    node: "lts"
+    test: "vitest run --coverage || jest --coverage"
+    lint: "eslint ."
+    format: "prettier --check ."
+    types: "tsc --noEmit"
+
+tdd.workflow:
+  - step: write_failing_test
+  - step: run_tests_and_fail
+  - step: implement_min_change
+  - step: refactor
+  - step: add_safety_nets
+  - step: document
+  - step: review_and_ship
+
+repos.structure:
+  dirs:
+    - "src/|apps/"
+    - "packages/|libs/"
+    - "tests/"
+    - "prompts/"
+    - "reports/"
+    - "docs/"
+    - "scripts/"
+    - ".cursor/"
+
+agents.platform:
+  default: "OpenAI Agents SDK"
+  tools_standard: "FastMCP"
+  libraries_of_interest:
+    - name: "dspy"
+      usage: "Optional for programmatic prompting/LLM pipeline optimization; gate via adapters and tests."
+
+ci.gates:
+  policy_compliance:
+    metric: PolicyComplianceRate
+    target: ">=0.90"
+    risky_win_guard: true
+  quality:
+    lint: true
+    types: true
+    tests: true
+
+review.checklists:
+  pr:
+    - tests_pass
+    - lint_type_pass
+    - no_duplication
+    - docs_updated_if_needed
+    - ci_green
+
+mocking.policy:
+  tests_only: true
+  no_fake_data_in_runtime: true
+
+environments:
+  respect: ["dev", "test", "prod"]
+  no_hardcoded_env_paths: true
