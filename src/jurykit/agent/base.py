@@ -31,7 +31,7 @@ class Agent:
             name="Jurykit Agent",
             instructions=instructions,
             model=model,
-            tools=tool_decorators or None,
+            tools=tool_decorators,
         )
 
     def respond(self, prompt: str) -> str:

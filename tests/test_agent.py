@@ -15,3 +15,17 @@ def test_agent_respond_returns_text():
 
 def test_version_present():
     assert isinstance(__version__, str) and len(__version__) > 0
+
+
+def test_agent_lazy_wrapper_fallback_without_sdk(monkeypatch):
+    # Force import error for the real Agent to simulate missing SDK
+    import importlib
+
+    def fail_import(*args, **kwargs):
+        raise ImportError("no sdk")
+
+    monkeypatch.setattr(importlib, "import_module", fail_import, raising=True)
+
+    agent = Agent(instructions="noop")
+    out = agent.respond("x")
+    assert out == ""
