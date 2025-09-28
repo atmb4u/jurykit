@@ -84,6 +84,7 @@ project.env: ["dev", "test", "prod"]
 editor.guidance:
   - Keep messages concise; only format code blocks and file paths when relevant.
   - Use backticks for file/dir/function names and a single [file.md] citation when required by prompts.
+  - prefer simpler and implementation with less lines of code when possible
 
 coding.standards:
   python:
