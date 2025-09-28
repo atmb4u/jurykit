@@ -1,0 +1,41 @@
+# Example experiment specification for JuryKit.
+experiment: ab-tool-loop-001
+dataset: examples/datasets/basic.yaml
+agent_factory: examples.agent_factory:make_agent
+runs: 1
+seed: 42
+variants:
+  A:
+    description: Baseline auto tool selection.
+  B:
+    description: Prefers tools and enables cold email automation.
+judges:
+  - type: rule
+    checks:
+      - kind: json_schema
+      - kind: contains
+        path: $.answer
+        any_of: ["pro", "free", "scheduled", "delivered"]
+      - kind: regex
+        path: $.reasoning
+        pattern: "(lookup|pricing|calendar|email)"
+metrics:
+  collect:
+    - success_rate
+    - steps_p95
+    - tool_success_rate
+    - p95_latency_ms
+    - tokens_total
+    - parse_error_rate
+    - guardrail_block_rate
+    - delegation_rate
+  gates:
+    require_no_accuracy_drop: true
+    max_p95_latency_ms: 2500
+    max_tokens_delta_pct: -10
+report:
+  formats:
+    - json
+    - html
+  samples:
+    include: 4

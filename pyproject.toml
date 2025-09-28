@@ -27,7 +27,10 @@ classifiers = [
   "Topic :: Software Development :: Libraries",
 ]
 dependencies = [
+  "openai>=1.108.0",
+  "openai-agents>=0.3.1",
   "pydantic>=2",
+  "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
@@ -37,23 +40,22 @@ dev = [
   "mypy>=1.10",
   "ruff>=0.6",
   "black>=24.4",
+  "types-PyYAML>=6.0.12.20240808",
 ]
 agents = [
-  "openai-agents>=0.1.0",
+  "openai>=1.108.0",
+  "openai-agents>=0.3.1",
 ]
 langchain = [
   "langchain>=0.2",
-]
-crewai = [
-  "crewai>=0.46",
 ]
 llms = [
   "litellm>=1.43.0",
 ]
 all = [
-  "openai-agents>=0.1.0",
+  "openai>=1.108.0",
+  "openai-agents>=0.3.1",
   "langchain>=0.2",
-  "crewai>=0.46",
   "litellm>=1.43.0",
 ]
 
@@ -81,7 +83,7 @@ testpaths = ["tests"]
 source = ["src"]
 branch = true
 omit = [
-  "src/jurykit/agent/base.py",
+  "src/jurykit/ab/judges/guardrail.py",
 ]
 
 [tool.coverage.report]

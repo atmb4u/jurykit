@@ -1,0 +1,57 @@
+# Synthetic dataset for exercising the JuryKit example experiment.
+- id: crm-plan-acme
+  user: "Let the customer know which plan acme.com is on."
+  metadata:
+    email: "ceo@acme.com"
+    url: "https://status.acme.com/api/v1/current"
+  rules:
+    json_schema: Answer
+    contains:
+      path: $.answer
+      any_of:
+        - "pro"
+    regex:
+      path: $.reasoning
+      pattern: "lookup"
+- id: crm-plan-example
+  user: "Confirm the plan for example.com and suggest an upsell."
+  metadata:
+    email: "ops@example.com"
+    url: "https://acme.com/pricing"
+  rules:
+    json_schema: Answer
+    contains:
+      path: $.answer
+      any_of:
+        - "free"
+    regex:
+      path: $.reasoning
+      pattern: "pricing"
+- id: schedule-onboarding
+  user: "Schedule an onboarding call for lumen.test with two participants."
+  metadata:
+    participants:
+      - "alex@lumen.test"
+      - "jamie@acme.com"
+  rules:
+    json_schema: Answer
+    contains:
+      path: $.answer
+      any_of:
+        - "scheduled"
+    regex:
+      path: $.reasoning
+      pattern: "calendar"
+- id: email-followup
+  user: "Draft and send a follow-up email to the acme.com admin."
+  metadata:
+    recipient: "admin@acme.com"
+  rules:
+    json_schema: Answer
+    contains:
+      path: $.answer
+      any_of:
+        - "delivered"
+    regex:
+      path: $.reasoning
+      pattern: "email"

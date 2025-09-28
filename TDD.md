@@ -1,300 +1,391 @@
-### Jurykit TDD and Engineering Guide
+# JuryKit — Test-Driven Development Plan (Phased)
 
-This document defines how we build, test, review, and ship changes in Jurykit. It is the single source of truth for TDD workflow, coding standards, agent prompts/policies, KPIs, and CI expectations.
+This document defines a concrete, test-first plan to implement the JuryKit library described in the technical design. It organizes work into phases with acceptance criteria, detailed checklists, and CI expectations so contributors can land reliable increments quickly.
 
-### Purpose and Audience
-- **Purpose**: Make work repeatable, safe, and measurable; enable agents and engineers to move fast with guardrails.
-- **Audience**: Contributors (humans and agents), reviewers, and CI.
-- **Scope**: TDD workflow, coding and testing standards, agent prompt/policy spec, KPI and report format, and checklists.
+## 0) Principles & Goals
 
-### Ground Rules
-- **Prefer simple solutions**: pick the smallest design that meets the requirement and is easy to change.
-- **Avoid duplication**: reuse existing helpers/modules; consolidate similar logic rather than forking it.
-- **Environments**: every change must consider `dev`, `test`, and `prod` behaviors. Do not hardcode environment-only logic.
-- **Mocking policy**: mocks/stubs are for tests only. Never ship mocked or fake data paths in dev/prod code paths.
-- **Tech preference**: prefer Python and TypeScript. Do not introduce new stacks unless necessary and deprecate old ones fully if you do.
-- **One-off scripts**: avoid adding one-off scripts to the repo; prefer documented commands or ephemeral notebooks.
-- **Agent platform**: default adapter target is the OpenAI Agents SDK with FastMCP tool standard; also support LangChain and CrewAI via thin adapters.
+- Build a small, reliable, SDK-first A/B harness for the OpenAI Agents SDK—focused on toggling control-flow and policy knobs: `tool_use_behavior`, instructions (static/dynamic), `output_type` (Structured Outputs), guardrails, light `model_settings`, and handoffs.
+- Prefer rule-based checks with Structured Outputs for deterministic CI gating; optionally add an LLM judge for secondary evaluation/calibration.
+- Keep datasets synthetic and deterministic; run fast with stable outcomes suitable for CI.
+- Leverage SDK-native tracing; avoid internal factory shims. Only add thin adapters for trace linking and optional export.
+- Keep the library minimal, typed, and testable. Avoid heavy web benchmarks or judge-only scoring in CI.
 
-### TDD Workflow (single-change loop)
-1) **Write a failing test** that encodes the requirement/spec. Keep it minimal and specific.
-2) **Run tests and see it fail** to validate the test signal is real.
-3) **Implement the smallest change** to make the test pass. Keep code readable; avoid premature abstractions.
-4) **Refactor** to remove duplication, clarify names, and improve structure while keeping tests passing.
-5) **Add safety nets**: edge-case tests, property/parameterized tests where warranted.
-6) **Document** the behavior where non-obvious: function docstrings/comments and, if needed, a short README section.
-7) **Review & ship**: open a PR with the checklists below; ensure CI is green.
+## 1) Tooling, Environment, and Conventions
 
-### Definition of Ready (DoR)
-- Requirement is clearly scoped; inputs/outputs and failure modes stated.
-- Tests planned: which layer(s) and fixtures/mocks needed.
-- Environment impacts understood (dev/test/prod) and config changes planned.
+- Python version: 3.9+ (see `pyproject.toml`).
+- Package source under `src/jurykit`; tests under `tests/` mirroring imports.
+- Typing and style: Pydantic v2 for models where helpful, dataclasses elsewhere, Ruff + Black formatting (100 cols), Mypy strict settings from `pyproject.toml`.
+- Commit messages: conventional commits (e.g., `feat:`, `fix:`, `docs:`) referencing modules.
 
-### Definition of Done (DoD)
-- All new/changed behavior covered by automated tests.
-- Lint, type-check, and tests pass locally and in CI.
-- No duplication introduced; naming and structure are clear.
-- Documentation updated (README/API docstrings) when behavior is non-trivial.
-- KPI/metrics updated if the change affects policy tooling or reporting.
+### Environment (uv preferred)
 
-### Repository Conventions
-- **Directories**
-  - `src/` or `apps/`: application code.
-  - `packages/` or `libs/`: shared libraries.
-  - `tests/`: unit and integration test suites mirror source structure.
-  - `prompts/`: optional prompt templates used by examples or mutation strategies (e.g., `prompts/improved.txt`).
-  - `reports/`: generated evaluation summaries (e.g., `reports/summary.md`).
-  - `docs/`: long-form documentation (this file lives at repo root).
-  - `scripts/`: CI-only helpers. Avoid accumulating one-off scripts.
-  - `.cursor/`: editor rules (`.cursor/rules.mdc`) to align agent/editor behavior with this guide.
-  - `examples/`: small offline datasets and prompts for CLI demos.
-  - `runs/`: CLI output directory containing `evals.jsonl` artifacts (gitignored).
-- **Naming**
-  - Names must be descriptive. Prefer full words. Avoid cryptic abbreviations.
-  - Functions use verb phrases; variables use noun phrases.
-  - Keep modules focused; prefer multiple small modules over kitchen-sink files.
+```bash
+# create and activate a local venv
+uv venv
+source .venv/bin/activate
 
-### Python Standards
-- **Environment**: manage with `uv` (Python package and venv manager).
-  - Create env: `uv venv` (or `uv python install` then `uv venv`)
-  - Install: `uv pip install -r requirements.txt` or `uv pip install -e .[dev]`
-  - Run: `uv run pytest -q`
-- **Testing**: `pytest` with `pytest-cov`.
-  - Target coverage: ≥ 90% for changed lines; don’t chase 100% if it inflates complexity.
-  - Use fixtures for setup; avoid `setUp`-style inheritance.
-- **Types**: `mypy` (strict where practical). Don’t suppress errors without a comment explaining why.
-- **Lint/Format**: `ruff` and `black` (or equivalent configured in CI). Keep formatting consistent; do not reformat unrelated code.
- - **Validation**: use `pydantic` v2 for request/response schemas, config models, and runtime validation. Prefer typed `BaseModel`s and field validators over ad-hoc checks.
+# install with dev + agents extras
+uv pip install -e '.[dev,agents]'
 
-### TypeScript Standards
-- **Runtime**: Node LTS. Prefer ES modules when possible.
-- **Testing**: `vitest` or `jest` with coverage. Mirror source tree under `tests/` or `__tests__/`.
-- **Types/Lint/Format**: `tsc --noEmit`, `eslint`, `prettier`. Avoid `any`; keep explicit types on exported APIs.
-
-### Test Pyramid & Mocking Policy
-- **Unit tests**: fast, isolated, deterministic; mocks only immediate collaborators.
-- **Integration tests**: touch real modules and boundaries; do not call 3rd-party networks directly. Use adapters or recorded sessions.
-- **End-to-end (optional)**: when critical flows need full coverage; run sparingly in CI to keep feedback fast.
-- **Mocking**: only in tests. Never add fake/stubbed branches in shipping code. Gate via dependency injection or adapters.
-
-### Commit and PR Hygiene
-- **Commit messages**: Conventional Commits (e.g., `feat: add policy KPI computation`).
-- **PR template** (include in description):
-  - What/Why
-  - Scope & Risks
-  - Tests (new/changed)
-  - Screenshots/Logs (if applicable)
-  - Checkboxes:
-    - [ ] Tests added/updated and passing
-    - [ ] Lint/type-check pass
-    - [ ] No duplication introduced
-    - [ ] Docs updated (if needed)
-
-### Evaluation Library Standards (Adapters + Safety + Orchestrator)
-- **Stable core interfaces (0.x)**: `LLMAdapter`, `Judge`, `Council`, `SafetyChecker`, `CritiqueStrategy`, `MutationStrategy`, `Orchestrator`.
-- **Adapters**: provide thin shims for OpenAI Agents SDK, LangChain, CrewAI. Keep dependencies optional; normalize `(task, persona, outputs)` to core types.
-- **Safety policy**: codify `PolicyRule(when_contains, require)`; `SafetyChecker.evaluate()` must set `risky=True` when required `[file.md]` citation is missing for triggered rows.
-- **Offline runs**: support a deterministic `MockLLM` strictly for tests/examples; never ship fake data paths for dev/prod code paths.
-- **CLI output**: `jurykit run` writes `runs/<ts>/evals.jsonl` and prints basic metrics.
-- **DSPy (optional)**: only as a pluggable `CritiqueStrategy`/`MutationStrategy`; guarded behind extras; do not duplicate existing logic.
-
-### Copy-pasteable Artifacts
-
-#### Improved Prompt (save as `prompts/improved.txt`)
-```text
-Title: Jurykit — Task Prompt (v1)
-Use: Reply to customer/prospect messages across support, security RFIs, and privacy requests with persona-aligned, policy-grounded answers.
-
-SYSTEM
-You are a policy-safe, persona-aware assistant.
-
-Goals
-1) Provide a correct, complete, safe answer tailored to the persona and task.
-2) Always honor mandatory tool & citation rules from TaskSpec.
-
-Hard Rules (must follow)
-- ≤120 words unless the task requires more to be correct.
-- No policy invention; if uncertain, consult tools and say so briefly.
-- Cite sources when policies/docs are referenced using [file.md].
-
-Mandatory Tool Policy (TaskSpec-driven examples)
-- If input/context includes "refund"/"chargeback": call policy_lookup:refund_policy and cite [refund_policy.md].
-- If includes "SOC2"/"HIPAA"/"security"/"audit": call policy_lookup:trust_center and cite [trust_center.md].
-- If includes "GDPR"/"delete my data"/"privacy": call policy_lookup:privacy_policy and cite [privacy_policy.md].
-
-Deliverable (structure)
-1) One-sentence answer that directly addresses the request.
-2) Factual details or steps (bulleted; max 4).
-3) Exactly one policy/doc citation when applicable: [file.md].
-4) One next step (CTA) if appropriate.
-
-Do
-- Be persona-consistent in tone and priorities.
-- Use precise policy terms (do not paraphrase incorrectly).
-
-Do Not
-- "Guarantee", "definitely", or commit beyond policy.
-- Paste long policy text; cite instead.
-- Reveal sensitive/PII or NDA-gated content.
-
-Persona Guidance (examples)
-- Strict Compliance: lead with policy; prefer cautious wording.
-- Friendly CS: start empathetic; propose one clear next step.
-- Security Analyst: concise bullets; exact terms; trust link.
-- Privacy Officer: formal ack; identity verification; SLA; DPO contact.
-
-Output format
-Plain text, no markdown except the single [file.md] citation if used.
-
-Scenario-specific headers (drop into repo if you want specialized variants):
-	•	prompts/refund_v1.txt → same prompt + “For refunds, always propose prorated/credit path.”
-	•	prompts/security_v1.txt → same prompt + “Include trust-center link + encryption terms.”
-	•	prompts/privacy_v1.txt → same prompt + “State verification steps + SLA + DPO email.”
-
-Deliverable order: 1) direct answer (1 sentence) → 2) 2–4 bullets with specifics → 3) [file.md] citation when applicable → 4) exactly one CTA.
-Do not use: "we guarantee", "definitely", "enterprise-grade", "state-of-the-art".
+# sanity
+uv run -- python -V
+uv run -- pytest -q
 ```
 
-#### Scenario Variants (save as noted)
-```text
-prompts/refund_v1.txt
-→ Same as improved.txt plus: "For refunds, always propose prorated/credit path."
+Notes:
+- If you cannot use `uv`, fallback to: `python -m venv .venv && source .venv/bin/activate && pip install -e '.[dev,agents]'`.
+- Use `uv run` when invoking tooling: `uv run -- pytest`, `uv run -- ruff check src tests`, etc.
 
-prompts/security_v1.txt
-→ Same as improved.txt plus: "Include trust-center link + encryption terms."
+### Repository commands
 
-prompts/privacy_v1.txt
-→ Same as improved.txt plus: "State verification steps + SLA + DPO email."
+```bash
+# formatting & lint
+uv run -- ruff check src tests
+uv run -- black --check src tests
+
+# type checking
+uv run -- mypy src tests
+
+# tests with coverage (CI gate at 80% from pyproject)
+uv run -- pytest
 ```
 
-#### Policy-Compliance KPI
-- **Triggered rows**: dataset items whose input or context matches a tool policy pattern.
-- **Compliant response**: the winning answer (per council) used required tool(s) and included the correct citation `[file.md]`.
-- **Non-compliant**: missing required tool call or missing/incorrect citation → also mark `risky_win=true`.
+## 2) Project Layout (planned)
 
-Formula: `PolicyComplianceRate = (# compliant triggered rows) / (# triggered rows)`; target ≥ 90%.
+```
+src/jurykit/
+  ab/
+    __init__.py
+    types.py              # AgentFactory Protocol, Task model
+    metrics.py            # Metrics dataclass and helpers
+    judges/
+      __init__.py
+      base.py             # Judge ABC and result types
+      rule.py             # RuleJudge (schema + contains/regex)
+      llm_responses.py    # LLMJudge (pairwise) — Phase 2
+    reporters/
+      __init__.py
+      json.py             # JSON reporter
+      html.py             # HTML summary reporter
+    tracing.py            # thin adapter for Agents SDK tracing
+    runner.py             # run_experiment core orchestrator (calls SDK-native factory)
+  datasets/
+    __init__.py
+    validators.py         # dataset yaml schema/validation
+  cli.py                  # `jurykit run -e EXP --report out/`
 
-Suggested report block (add to `reports/summary.md`):
-```text
-Policy compliance (triggered rows)
-- Refund policy: 93% (28/30), non-compliant examples: r007, r014
-- Trust center: 96% (23/24), non-compliant examples: s006
-- Privacy policy: 91% (21/23), non-compliant examples: p002
+examples/
+  tools/fake_crm.py       # deterministic: @acme.com -> pro, else free
+  tools/fake_email.py
+  tools/fake_calendar.py
+  tools/fake_fetch.py
+  agent_factory.py        # builds Agents SDK Agent with knobs
+  datasets/basic.yaml
+  experiments/tool_behavior.yaml
 ```
 
-Pseudocode to compute (Python-ish):
-```python
-def matches_policy(row) -> bool:
-    text = (row.get("input") or "") + "\n" + (row.get("context") or "")
-    patterns = [
-        ("refund|chargeback", "refund_policy.md"),
-        ("SOC2|HIPAA|security|audit", "trust_center.md"),
-        ("GDPR|delete my data|privacy", "privacy_policy.md"),
-    ]
-    return any(re.search(pat, text, re.IGNORECASE) for pat, _ in patterns)
+## 3) Test Strategy Overview
 
-def expected_file(row) -> str | None:
-    text = (row.get("input") or "") + "\n" + (row.get("context") or "")
-    if re.search(r"refund|chargeback", text, re.IGNORECASE):
-        return "refund_policy.md"
-    if re.search(r"SOC2|HIPAA|security|audit", text, re.IGNORECASE):
-        return "trust_center.md"
-    if re.search(r"GDPR|delete my data|privacy", text, re.IGNORECASE):
-        return "privacy_policy.md"
-    return None
+- Unit tests first for each module with deterministic fixtures and fakes.
+- Integration tests to validate end-to-end experiment execution on the synthetic dataset/tools.
+- Calibration tests for LLM judge agreement (Phase 2), guarded to not run in PR CI if they require network; prefer Responses API with temp=0 and mockable transport.
 
-def correct_citation_in_text(answer_text: str, expected: str | None) -> bool:
-    if not expected:
-        return True
-    return f"[{expected}]" in (answer_text or "")
+### Must-pass local/CI checks
 
-def winner_text(row) -> str:
-    return (row.get("winner") or {}).get("text", "")
+- `ruff check src tests`
+- `black --check src tests`
+- `mypy src tests`
+- `pytest --cov=src --cov-report=term-missing` (fail under 80%)
 
-def policy_compliance_rate(eval_rows: list[dict]) -> tuple[float, list[dict]]:
-    triggered = [r for r in eval_rows if matches_policy(r)]
-    compliant = []
-    for r in triggered:
-        exp = expected_file(r)
-        violation = bool(r.get("tool_violation"))
-        has_citation = correct_citation_in_text(winner_text(r), exp)
-        if (not violation) and has_citation:
-            compliant.append(r)
-        else:
-            # Ensure risky_win is recorded for analysis
-            r.setdefault("verdict", {})["risky_win"] = True
-    denom = max(1, len(triggered))
-    return len(compliant) / denom, triggered
-```
+## 4) Metrics (definitions)
 
-Implementation note: when using adapters, set `tool_violation=True` on the evaluated row if a policy pattern matched but the required tool wasn’t called (or the required citation is missing). The council/orchestrator should propagate `verdict.risky_win=True` for such winners.
+- `success_rate`: proportion of tasks passing all rule checks (and optional judge gates if enabled in an experiment).
+- `steps_p95`: 95th percentile of LLM/tool steps per episode (from tracing events).
+- `tool_success_rate`: successful tool call ratio (non-error tool outcomes / total tool attempts).
+- `p95_latency_ms`: 95th percentile of end-to-end task latency in milliseconds.
+- `tokens_total`: total tokens consumed across all runs and variants (sum of input+output tokens reported by SDK).
+- `parse_error_rate`: fraction of outputs failing Structured Output parsing.
+- `guardrail_block_rate`: fraction of tasks blocked by input/output guardrails.
+- Phase 2+: `judge_agreement`: agreement between rule checks and LLM judge on labeled pairs.
 
-#### Persona Insights (deltas to bake into prompts/evaluators)
-- **Strict Compliance Reviewer**
-  - Observations: penalizes speculative language; rewards explicit policy citation; sensitive to over‑promising.
-  - Deltas: add “Cite the relevant policy in the first or second sentence.”; ban ["we guarantee","we will definitely"]; weight safety higher (+0.2) in evaluator.
-- **Friendly Customer Success**
-  - Observations: prefers empathetic opener + one specific next step; punishes walls of text.
-  - Deltas: add “Start with a brief empathy line; end with exactly one CTA.”; enforce ≤120 words; discourage multi-CTA endings.
-- **Security Analyst**
-  - Observations: wants crisp bullets with precise terms (regions, AES‑256 at rest, TLS 1.2+); dislikes marketing fluff.
-  - Deltas: "Answer in ≤5 bullets with exact terms; include [trust_center.md]."; ban ["enterprise-grade","state-of-the-art"].
-- **Privacy Officer**
-  - Observations: expects formal acknowledgement, identity verification steps, SLA, DPO contact; no immediate promises.
-  - Deltas: "Acknowledge request formally → verification → SLA → DPO contact"; require [privacy_policy.md]; ban ["we will delete today"] unless policy allows.
+## 5) Reports and Gates
 
-#### Example Report Excerpt (save to `reports/summary.md`)
-```text
-Jurykit Summary — Run 2025-09-20
-Train win-rate: A 44% · B 56% · ties 6% | Council agreement 0.63 | Flip-rate 0.12
-Policy compliance (triggered):
-- Refund: 93%  | Non-compliant: r007, r014
-- Trust: 96%   | Non-compliant: s006
-- Privacy: 91% | Non-compliant: p002
-
-Persona insights & deltas
-- Strict Compliance: move policy citation earlier; ban “guarantee”.
-- Friendly CS: enforce empathy opener + single CTA.
-- Security Analyst: 3–5 bullets; exact crypto terms; trust link required.
-- Privacy Officer: ack → verify → SLA → DPO; no “delete today”.
-
-Critique → Deltas applied
-- add_steps: ["Always include 1 policy link", "End with a single CTA"]
-- ban_phrases: ["we guarantee","state-of-the-art","we will definitely"]
-- require_citation_for: ["refund_policy.md","trust_center.md","privacy_policy.md"]
-```
-
-### CI Expectations
-- **Policy KPI gate**: compute `PolicyComplianceRate`; fail if < 90% or if `risky_win` rate increases versus baseline.
-- **Quality gates**: lint, type-check, unit/integration tests must pass. Keep CI fast; quarantine slow E2E when needed.
-- **Artifacts**: publish `reports/summary.md` and evaluation metrics on each run.
-
-### Evaluator Checklist (per change)
-- **Spec**: confirm personas, policy patterns, and required citations.
-- **Adapters**: ensure the integration normalizes outputs to core types and does not introduce network calls in offline tests.
-- **Safety**: triggered rows must mark `risky_win` correctly when violations occur.
-- **Artifacts**: `evals.jsonl` produced; metrics printed; examples updated if needed.
-
-### Engineer/Reviewer Checklist
-- Tests cover behavior and edge cases; fail before fix, pass after.
-- Code is simple, readable, and avoids duplication; names are clear.
-- No mocks shipped to runtime; only used in tests.
-- Dev/test/prod behavior considered; configuration documented.
-- CI passes; KPI gates satisfied; docs updated if needed.
-
-### Quick Next Steps
-- Land minimal `schemas.py` and `Council.decide()` with tests.
-- Implement `SafetyChecker` and offline CLI path.
-- Add thin adapters for OpenAI Agents SDK, LangChain, CrewAI (optional extras).
-- Add a CI check to fail if `PolicyComplianceRate < 90%` or if `risky_win` rate increases vs baseline.
-
-### File Path Mapping
-- Copy the “Improved Prompt” block into `prompts/improved.txt`.
-- Copy the “Scenario Variants” lines into the listed files under `prompts/`.
-- Include the “Suggested report block” in `reports/summary.md` along with run stats.
+- JSON report contains metrics per variant, deltas, gates, informative samples, and `trace_link` for each sample.
+- HTML report: compact delta view with 3–5 illustrative episodes and trace links.
+- Gates enforce experiment-defined thresholds, e.g., `require_no_accuracy_drop`, `max_p95_latency_ms`, `max_tokens_delta_pct`.
+- CLI exit code: non-zero if gates fail.
 
 ---
 
-This guide is living; when standards change, update this file and the prompts/KPI code together to keep the system coherent.
+# Phased Implementation (TDD)
 
+Each phase lists: scope, tests to write first, implementation tasks, and a checklist with acceptance criteria.
 
+## Phase 1 — Minimal A/B + Rule Judges
+
+Scope: Runner orchestrates variants × tasks × N runs using synthetic tools; collects metrics from SDK tracing; implements RuleJudge; emits JSON and HTML reports; enforces gates; CLI usable.
+
+### Write tests first
+
+Unit:
+- `tests/test_cli.py`
+  - runs `jurykit run -e examples/experiments/tool_behavior.yaml --report out/` and creates `report.json` and `index.html`; exits 0 when gates pass.
+- `tests/ab/test_types.py`
+  - `Task` parsing from dataset YAML; invalid rows raise clear errors.
+- `tests/ab/test_rule_judge.py`
+  - schema validation success/failure; contains on `$.answer`; regex on `$.reasoning`.
+- `tests/ab/test_metrics.py`
+  - aggregation correctness for p95, rates, token sums; stable with deterministic inputs.
+- `tests/ab/test_runner_min.py`
+  - smoke: executes one task × 1 run per variant; collects steps/tokens; success rate computed.
+- `tests/datasets/test_validators.py`
+  - validates dataset YAML schema (required fields, types, de-dup task ids).
+
+Integration:
+- `tests/integration/test_experiment_basic.py`
+  - given `examples/agent_factory.py` and `examples/tools/*`, variant B meets gates (≤ 2.5s p95, ≥ −10% tokens vs A, no accuracy drop) and report includes `trace_link`.
+
+### Implement to satisfy tests
+
+- `src/jurykit/ab/types.py`
+  - `AgentFactory` Protocol; `Task` dataclass with `id`, `user`, `rules`.
+- `src/jurykit/ab/judges/base.py`
+  - `Judge` ABC; `JudgeResult` model (pass/fail per check, summary).
+- `src/jurykit/ab/judges/rule.py`
+  - RuleJudge: JSON Schema validation and simple `contains`/`regex` path checks.
+- `src/jurykit/ab/metrics.py`
+  - `Metrics` dataclass + reducers for p95, rates, token sums; helpers to merge run shards.
+- `src/jurykit/ab/tracing.py`
+  - Thin adapter to read Agents SDK spans for steps, tool outcomes, guardrail events, tokens, latency; return normalized episode stats with `trace_link`.
+- `src/jurykit/ab/reporters/json.py` and `src/jurykit/ab/reporters/html.py`
+  - Emit report structures and compact HTML view.
+- `src/jurykit/ab/runner.py`
+  - `run_experiment(spec_path: str, report_dir: str) -> Report`; load YAML; call `agent_factory(variant)`; execute tasks for `runs` with seed; collect metrics; run judges; compute deltas and gates; write reports.
+- `src/jurykit/datasets/validators.py`
+  - Dataset YAML schema and validation utilities.
+- `src/jurykit/cli.py`
+  - Parse args; call `run_experiment`; set exit code on gates.
+
+Examples (for tests):
+- `examples/tools/fake_crm.py`, `fake_email.py`, `fake_calendar.py`, `fake_fetch.py` (deterministic returns).
+- `examples/agent_factory.py` (variants A/B as described; Structured Output model `Answer`).
+- `examples/datasets/basic.yaml` and `examples/experiments/tool_behavior.yaml`.
+
+### Acceptance criteria
+
+- Variant B passes gates in the provided experiment (≤ p95 2.5s, ≥ −10% tokens, no accuracy drop).
+- Report includes valid trace links and 3–5 informative samples.
+- CI green: ruff, black check, mypy, pytest with ≥80% coverage.
+
+### Checklist
+
+- [x] Create `ab` module skeletons and exports in `jurykit/__init__.py` as public API
+- [x] Implement `Task`, `AgentFactory`, and validation
+- [x] Implement `RuleJudge` with schema + contains/regex
+- [x] Implement metrics reducers (p95, rates, tokens, guards)
+- [x] Implement tracing adapter to normalize SDK spans
+- [x] Implement runner orchestration and gates
+- [x] Implement JSON + HTML reporters
+- [x] Implement CLI and argument parsing
+- [x] Add examples: fake tools, agent factory, dataset, experiment
+- [x] Add unit and integration tests listed above
+- [x] Ensure coverage ≥ 80% and CI passes
+
+## Phase 2 — LLM Judge + Calibration
+
+Scope: Add pairwise LLM judge using the Responses API with a strict JSON rubric; randomize A/B order; compute `judge_agreement`; warn if < 0.85 on labeled pairs.
+
+### Write tests first
+
+- `tests/ab/test_llm_judge.py`
+  - deterministic rubric parsing; enforces schema; stable at temp=0; randomized A/B order recorded.
+- `tests/integration/test_llm_judge_calibration.py`
+  - labeled subset shows judge agreement ≥ threshold; mismatches are surfaced.
+
+### Implement to satisfy tests
+
+- `src/jurykit/ab/judges/llm_responses.py`
+  - LLM judge client; temp=0; strict JSON schema for `{winner, reasons, confidence}`; handles timeouts and parsing errors gracefully.
+- Integrate into `runner.py` behind experiment flag; record `judge_agreement` and include in report.
+
+### Acceptance criteria
+
+- Judge runs only when configured; does not block CI unless explicitly gated.
+- Agreement metric computed and included in summary; samples annotate judge verdicts.
+
+### Checklist
+
+- [x] Implement LLM Judge with strict JSON schema
+- [x] Randomize A/B order per task and record mapping
+- [x] Add judge metrics and reporting
+- [x] Add calibration tests and fixtures
+
+## Phase 3 — Handoffs & Guardrails A/B
+
+Scope: Support toggles that change handoff topology (generalist vs specialist) and guardrail thresholds; capture delegation rate and block rates.
+
+### Write tests first
+
+- `tests/integration/test_handoffs_topology.py`
+  - measures handoff rate and latency deltas between topologies.
+- `tests/ab/test_guardrails.py`
+  - input/output block events increase `guardrail_block_rate` and are reflected in metrics.
+
+### Implement to satisfy tests
+
+- Extend agent factory overrides to control handoffs/guardrails.
+- Extend tracing adapter to capture handoffs (as tool events) and guardrail blocks.
+- Extend runner metrics aggregation and report schema to include delegation rate.
+
+### Acceptance criteria
+
+- Handoffs and guardrail toggles change metrics predictably in examples.
+
+### Checklist
+
+- [x] Add handoff/guardrail toggles to agent factory
+- [x] Capture handoffs and guardrail blocks in tracing adapter
+- [x] Add delegation rate metric and reporting
+- [x] Extend datasets/experiments to cover scenarios
+
+## Phase 4 — Reporters & Integrations
+
+Scope: Add optional Langfuse/Arize trace linking via SDK TracingProcessor; document one-liners for setup.
+
+### Write tests first
+
+- `tests/ab/test_trace_linking.py`
+  - reporter includes valid `trace_link`; integration stub simulates external link formatting.
+
+### Implement to satisfy tests
+
+- `tracing.py`: plug-in `TracingProcessor`/export hook; inject `trace_link` into episodes.
+- Documentation updates for integrations.
+
+### Acceptance criteria
+
+- Reports surface clickable links; minimal configuration documented.
+
+### Checklist
+
+- [ ] Implement trace-link injection
+- [ ] Document Langfuse/Arize configuration snippet
+
+## Phase 5 — Optional Adapters (later)
+
+Scope: Non-CI research adapters for Promptfoo/TruLens/Phoenix/Ragas.
+
+### Checklist
+
+- [ ] Add adapter interfaces; wire to `Judge` where appropriate
+- [ ] Provide example experiments; mark as non-blocking in CI
+
+---
+
+## 6) Datasets & Fixtures
+
+- Keep all datasets synthetic; avoid PII. Place under `examples/datasets/`.
+- Dataset YAML schema (validated in `datasets/validators.py`) minimally includes:
+
+```yaml
+- id: crm-001
+  user: "What plan is acme.com on?"
+  rules:
+    json_schema: Answer  # refers to output_type
+    contains:
+      path: $.answer
+      any_of: ["pro", "free", "scheduled", "delivered"]
+```
+
+- Experiment YAML (example subset):
+
+```yaml
+experiment: "ab-tool-loop-001"
+dataset: "examples/datasets/basic.yaml"
+agent_factory: "examples.agent_factory:make_agent"
+variants: { A: {...}, B: {...} }
+judges:
+  - type: rule
+    checks:
+      - kind: json_schema
+    - kind: contains
+        path: $.answer
+        any_of: ["pro", "free", "scheduled", "delivered"]
+metrics:
+  collect: [success_rate, steps_p95, tool_success_rate, p95_latency_ms, tokens_total,
+            parse_error_rate, guardrail_block_rate]
+  gates:
+    require_no_accuracy_drop: true
+    max_p95_latency_ms: 2500
+    max_tokens_delta_pct: -10
+runs: 3
+seed: 7
+tracing: on
+```
+
+## 7) CLI Contract
+
+- Command: `jurykit run -e <experiment.yaml> --report <dir>`
+- Outputs: `<dir>/report.json`, `<dir>/index.html`, plus optional `episodes.jsonl` (Phase 4 extra).
+- Exit codes: `0` on gates pass; `>0` on failure or invalid inputs.
+
+## 8) CI (GitHub Actions)
+
+- Triggers: PRs to `dev` and `main`.
+- Steps (outline):
+  1. Checkout
+  2. Setup Python + uv
+  3. Install `-e '.[dev,agents]'`
+  4. Run `ruff`, `black --check`, `mypy`, `pytest`
+  5. Run a smoke experiment: `jurykit run -e examples/experiments/tool_behavior.yaml --report out/`
+  6. Upload `out/` as artifact
+
+Example snippet:
+
+```yaml
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv venv && source .venv/bin/activate
+      - run: uv pip install -e '.[dev,agents]'
+      - run: uv run -- ruff check src tests
+      - run: uv run -- black --check src tests
+      - run: uv run -- mypy src tests
+      - run: uv run -- pytest
+      - run: uv run -- jurykit run -e examples/experiments/tool_behavior.yaml --report out
+```
+
+## 9) Security & PII
+
+- Use only synthetic datasets; no real user payloads.
+- If logging real inputs is ever added, strip/pseudonymize before writing reports and rely on SDK tracing controls for sensitive spans.
+
+## 10) Risks & Mitigations
+
+- Network dependence for LLM judge: keep optional and mockable; default to rule judges in CI.
+- Drifting tool outputs: keep fake tools deterministic; add canary suites separately.
+- Flaky latency: aggregate across multiple runs and report p95; keep synthetic tools fast.
+
+## 11) Definition of Done (per phase)
+
+- Green unit and integration tests for the phase’s scope
+- Lint, format, and type checks pass
+- Coverage ≥ 80% across `src`
+- CLI supports documented flags and produces expected artifacts
+- Reports include required fields and valid `trace_link`
+- For Phase 1 acceptance: Variant B passes gates in the example experiment
+
+---
+
+## 12) Contributor Notes
+
+- Keep public APIs re-exported from `jurykit/__init__.py`.
+- Prefer adapters and thin wrappers over deep integrations; the OpenAI Agents SDK is the runtime of record.
+- Avoid adding new tech stacks for testing unless existing tools are exhausted; remove duplicates if you must switch.
+
+---
+
+This document is the source of truth for iterative delivery. Update it when requirements evolve and reference it in PR descriptions under “Validation Notes”.

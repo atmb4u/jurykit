@@ -1,129 +1,176 @@
-# Jurykit
+# JuryKit
 
-Lightweight, pluggable evaluation for agents — compare (A/B/n), enforce safety, and iterate prompts fast. Works with OpenAI Agents SDK, LangChain, and CrewAI via thin adapters.
-
-[![CI](https://github.com/your-org/jurykit/actions/workflows/ci.yml/badge.svg)](https://github.com/your-org/jurykit/actions/workflows/ci.yml)
-[![License: BSD-2-Clause](https://img.shields.io/badge/License-BSD_2--Clause-blue.svg)](LICENSE)
+A minimal, typed A/B harness around the OpenAI Agents SDK. It focuses on toggling agent knobs (tool_use_behavior, instructions, output schemas), collecting deterministic metrics, enforcing simple gates, and producing compact JSON/HTML reports suitable for CI.
 
 ## Install
+
+We recommend uv for environment management.
+
 ```bash
-pip install jurykit
+uv venv
+source .venv/bin/activate
+uv pip install -e '.[dev,agents]'
 ```
 
-Optional extras bundle ecosystems:
+Sanity checks:
+
 ```bash
-pip install "jurykit[agents,langchain,crewai,llms]"
-```
-Offline path uses the built-in MockLLM—no API key required. For real providers, set environment variables as needed, for example:
-```bash
-export OPENAI_API_KEY=sk-...
+uv run -- python -V
+uv run -- pytest -q
 ```
 
-## Quick start (CLI, offline)
+## Quick start
+
+- Example experiment: `examples/experiments/tool_behavior.yaml`
+- Dataset and tools: `examples/datasets/basic.yaml`, `examples/tools/*`
+
+Run the experiment and write reports to `out/`:
+
 ```bash
-jurykit run \
-  --dataset tests/data/refund_security.jsonl \
-  --prompt A examples/prompts/A.txt \
-  --prompt B examples/prompts/B.txt \
-  --persona ByTheBook --persona Empathetic \
-  --mock-seed 11
+uv run -- jurykit run -e examples/experiments/tool_behavior.yaml --report out
 ```
 
-This prints JSONL rows to stdout. Pass `--output runs/evals.jsonl` to persist results.
+Artifacts:
+- `out/report.json`: machine-readable summary (metrics, samples, gates)
+- `out/index.html`: compact dashboard with metrics table and sample episodes
 
-## Quick start (API sketch)
+## What you get
+
+- Rule judges (schema, contains, regex)
+- Optional pairwise LLM judge (deterministic local rubric) with agreement metric
+- Metrics: success_rate, steps_p95, tool_success_rate, p95_latency_ms, tokens_total,
+  parse_error_rate, guardrail_block_rate, delegation_rate
+- Gates: require_no_accuracy_drop, max_p95_latency_ms, max_tokens_delta_pct
+- Trace links per episode in reports for easy cross-referencing (`trace://…`)
+
+## Concepts
+
+- Dataset Task: `id`, `user`, `rules`, optional `metadata` to influence synthetic flows
+- Variants: A/B entries that tweak agent behavior via `examples.agent_factory:make_agent`
+- Judges: rule checks by default; LLM-style judge for calibration (no network)
+- Tracing: synthetic adapter captures tool calls, tokens, latency, guardrail blocks, delegations
+
+## CLI
+
+```bash
+jurykit run -e <experiment.yaml> --report <dir>
+```
+
+Exit codes:
+- 0 when all gates pass
+- 1 when gates fail or inputs are invalid
+
+## Experiment YAML (excerpt)
+
+```yaml
+experiment: ab-tool-loop-001
+dataset: examples/datasets/basic.yaml
+agent_factory: examples.agent_factory:make_agent
+variants:
+  A:
+    description: Baseline auto tool selection.
+  B:
+    description: Prefers tools and enables cold email automation.
+judges:
+  - type: rule
+    checks:
+      - kind: json_schema
+      - kind: contains
+        path: $.answer
+        any_of: ["pro", "free", "scheduled", "delivered"]
+      - kind: regex
+        path: $.reasoning
+        pattern: "(lookup|pricing|calendar|email)"
+metrics:
+  collect:
+    - success_rate
+    - steps_p95
+    - tool_success_rate
+    - p95_latency_ms
+    - tokens_total
+    - parse_error_rate
+    - guardrail_block_rate
+    - delegation_rate
+  gates:
+    require_no_accuracy_drop: true
+    max_p95_latency_ms: 2500
+    max_tokens_delta_pct: -10
+report:
+  formats: [json, html]
+  samples:
+    include: 4
+```
+
+## Programmatic API
+
 ```python
-from jurykit.council import Council, Judge
-from jurykit.safety.policy import SafetyChecker, PolicyRule
-from jurykit.critique import SimpleCritique, SimpleMutation
-from jurykit.runner.run import Orchestrator
+from jurykit import run_experiment
 
-council = Council([MyJudge(...), MyJudge(...)], referee=MyJudge(...))
-safety  = SafetyChecker([PolicyRule(["refund"],["policy_lookup:refund_policy"])])
-crit    = SimpleCritique()
-mutate  = SimpleMutation()
-orc     = Orchestrator(council, safety, crit, mutate)
-
-rows = orc.run_cycle(tasks, personas, {"A": promptA, "B": promptB}, budget=100)
+result = run_experiment("examples/experiments/tool_behavior.yaml", "out")
+assert result.passed()
 ```
 
-## Adapters
-- OpenAI Agents SDK: observer/callback to capture outputs and pass to Council.
-- LangChain: evaluate a `Runnable`/Chain over a dataset.
-- CrewAI: evaluate crew task results.
-
-Install extras as needed:
-```bash
-pip install "jurykit[agents,langchain,crewai,llms]"
-```
-
-Offline usage (no API keys) installs without extras.
-
-### LLM providers (via LiteLLM)
-
-Jurykit uses the LiteLLM Python SDK to call multiple providers with a single, OpenAI-compatible API. Install the extra and set the provider API key environment variable(s) for the model you intend to use.
-
-```bash
-pip install "jurykit[llms]"
-```
-
-- **Usage in code**:
-```python
-from jurykit.llm import LLMAdapter, LiteLLM
-
-adapter = LLMAdapter(
-    llm=LiteLLM(model="gpt-4o-mini", temperature=0.2)
-)
-text = adapter.generate("Say hi", system="You are helpful")
-```
-
-- **Common providers and env vars** (see the LiteLLM docs for the full matrix):
-
-| Provider | Example model string | Required env vars |
-| --- | --- | --- |
-| OpenAI | `gpt-4o-mini` | `OPENAI_API_KEY` |
-| Anthropic | `claude-3-5-sonnet-20240620` | `ANTHROPIC_API_KEY` |
-| Mistral | `mistral-large-latest` | `MISTRAL_API_KEY` |
-| Cohere | `command-r` | `COHERE_API_KEY` |
-| Groq | `llama-3.1-70b` | `GROQ_API_KEY` |
-| Together AI | provider-specific model (see docs) | `TOGETHERAI_API_KEY` |
-| Azure OpenAI | `azure/<deployment_name>` | `AZURE_API_KEY`, `AZURE_API_BASE`, `AZURE_API_VERSION` |
-
-- **Notes**:
-  - Model strings are provider-specific; consult the LiteLLM docs for exact names and additional configuration like regions, organization IDs, or custom endpoints.
-  - Azure OpenAI often uses `model="azure/<deployment_name>"` with `AZURE_API_BASE` and `AZURE_API_VERSION`; see the Azure section in the LiteLLM docs.
-  - LiteLLM ensures text is available at `response["choices"][0]["message"]["content"]` and normalizes exceptions to OpenAI-style errors.
-  - Docs: [LiteLLM Getting Started](https://docs.litellm.ai/docs/tutorials/installation)
+Objects are exported from `jurykit/__init__.py` for convenience: `run_experiment`, `ExperimentResult`, `Task`, and `AgentFactory`.
 
 ## Development
-- Python 3.9+
-- Use uv for environment management:
-  ```bash
-  uv venv && source .venv/bin/activate
-  uv pip install -e .[dev]
-  ```
-- Run checks:
-  ```bash
-  ruff check .
-  black --check .
-  mypy src
-  pytest -q
-  ```
 
-## What is included (v0.1 plan)
-- Pydantic contracts and Council core with deterministic offline path.
-- Safety policy checker with citation requirement support.
-- Orchestrator and CLI that produce `evals.jsonl`.
-- Thin adapters for OpenAI Agents SDK, LangChain, CrewAI.
+Setup:
+```bash
+uv venv && source .venv/bin/activate
+uv pip install -e '.[dev,agents]'
+```
 
-## License
-BSD 2-Clause. See `LICENSE`.
+Common tasks:
+```bash
+uv run -- ruff check src tests
+uv run -- black --check src tests
+uv run -- mypy src tests
+uv run -- pytest
+```
 
-## Contributing
-See `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`.
+Coverage gate is 80%+ (see `pyproject.toml`).
 
-## Security
-See `SECURITY.md`.
+## Tests and Phases
 
-## License
-BSD 2-Clause. See `LICENSE`.
+This repo implements TDD phases described in `TDD.md`.
+
+- Phase 1: Minimal A/B + Rule Judges (runner, metrics, reporters, CLI)
+- Phase 2: LLM judge + calibration (local deterministic rubric)
+- Phase 3: Handoffs & Guardrails A/B
+  - Delegation inferred from tool use behavior and call count
+  - Guardrail blocks simulated via task metadata (`metadata.guardrail_block: true`)
+  - Metrics include `delegation_rate` and `guardrail_block_rate`
+- Phase 4: Reporters & Integrations
+  - Trace links emitted and surfaced in JSON/HTML
+
+See tests under `tests/` for contract coverage:
+- `tests/integration/test_experiment_basic.py`
+- `tests/integration/test_handoffs_topology.py`
+- `tests/ab/test_guardrails.py`
+- `tests/ab/test_trace_linking.py`
+- `tests/ab/test_runner_min.py`, `tests/ab/test_types.py`, etc.
+
+## Examples
+
+- Tools: `examples/tools/` implement deterministic CRM, email, calendar, and fetch fakes.
+- Agent factory: `examples/agent_factory.py` builds SDK-native `Agent` objects with structured outputs and tool behavior toggles.
+
+## CI guidance
+
+Typical CI steps:
+```yaml
+- uses: astral-sh/setup-uv@v3
+- run: uv venv && source .venv/bin/activate
+- run: uv pip install -e '.[dev,agents]'
+- run: uv run -- ruff check src tests
+- run: uv run -- black --check src tests
+- run: uv run -- mypy src tests
+- run: uv run -- pytest
+- run: uv run -- jurykit run -e examples/experiments/tool_behavior.yaml --report out
+```
+
+## Notes
+
+- The OpenAI Agents SDK is the runtime of record; this library stays thin and testable.
+- Datasets are synthetic and deterministic; do not include PII.
+- Public APIs are re-exported through `jurykit/__init__.py`.
