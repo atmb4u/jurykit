@@ -10,18 +10,26 @@ Lightweight, pluggable evaluation for agents — compare (A/B/n), enforce safety
 pip install jurykit
 ```
 
-Optional: set your API key when using real LLMs (not needed for offline demo):
+Optional extras bundle ecosystems:
+```bash
+pip install "jurykit[agents,langchain,crewai,llms]"
+```
+Offline path uses the built-in MockLLM—no API key required. For real providers, set environment variables as needed, for example:
 ```bash
 export OPENAI_API_KEY=sk-...
 ```
 
 ## Quick start (CLI, offline)
 ```bash
-jurykit run --dataset examples/data/refunds.jsonl \
-  --A examples/prompts/A.txt --B examples/prompts/B.txt --cycles 1 --offline
+jurykit run \
+  --dataset tests/data/refund_security.jsonl \
+  --prompt A examples/prompts/A.txt \
+  --prompt B examples/prompts/B.txt \
+  --persona ByTheBook --persona Empathetic \
+  --mock-seed 11
 ```
 
-This produces `runs/<timestamp>/evals.jsonl` and prints summary metrics.
+This prints JSONL rows to stdout. Pass `--output runs/evals.jsonl` to persist results.
 
 ## Quick start (API sketch)
 ```python
@@ -44,10 +52,48 @@ rows = orc.run_cycle(tasks, personas, {"A": promptA, "B": promptB}, budget=100)
 - LangChain: evaluate a `Runnable`/Chain over a dataset.
 - CrewAI: evaluate crew task results.
 
-Install extras as needed (planned):
+Install extras as needed:
 ```bash
-pip install "jurykit[agents,langchain,crewai]"
+pip install "jurykit[agents,langchain,crewai,llms]"
 ```
+
+Offline usage (no API keys) installs without extras.
+
+### LLM providers (via LiteLLM)
+
+Jurykit uses the LiteLLM Python SDK to call multiple providers with a single, OpenAI-compatible API. Install the extra and set the provider API key environment variable(s) for the model you intend to use.
+
+```bash
+pip install "jurykit[llms]"
+```
+
+- **Usage in code**:
+```python
+from jurykit.llm import LLMAdapter, LiteLLM
+
+adapter = LLMAdapter(
+    llm=LiteLLM(model="gpt-4o-mini", temperature=0.2)
+)
+text = adapter.generate("Say hi", system="You are helpful")
+```
+
+- **Common providers and env vars** (see the LiteLLM docs for the full matrix):
+
+| Provider | Example model string | Required env vars |
+| --- | --- | --- |
+| OpenAI | `gpt-4o-mini` | `OPENAI_API_KEY` |
+| Anthropic | `claude-3-5-sonnet-20240620` | `ANTHROPIC_API_KEY` |
+| Mistral | `mistral-large-latest` | `MISTRAL_API_KEY` |
+| Cohere | `command-r` | `COHERE_API_KEY` |
+| Groq | `llama-3.1-70b` | `GROQ_API_KEY` |
+| Together AI | provider-specific model (see docs) | `TOGETHERAI_API_KEY` |
+| Azure OpenAI | `azure/<deployment_name>` | `AZURE_API_KEY`, `AZURE_API_BASE`, `AZURE_API_VERSION` |
+
+- **Notes**:
+  - Model strings are provider-specific; consult the LiteLLM docs for exact names and additional configuration like regions, organization IDs, or custom endpoints.
+  - Azure OpenAI often uses `model="azure/<deployment_name>"` with `AZURE_API_BASE` and `AZURE_API_VERSION`; see the Azure section in the LiteLLM docs.
+  - LiteLLM ensures text is available at `response["choices"][0]["message"]["content"]` and normalizes exceptions to OpenAI-style errors.
+  - Docs: [LiteLLM Getting Started](https://docs.litellm.ai/docs/tutorials/installation)
 
 ## Development
 - Python 3.9+
