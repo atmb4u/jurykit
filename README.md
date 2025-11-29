@@ -19,15 +19,46 @@ uv run -- python -V
 uv run -- pytest -q
 ```
 
-## Quick start
+## Quick start (Agents SDK engineers)
 
-- Example experiment: `examples/experiments/tool_behavior.yaml`
-- Dataset and tools: `examples/datasets/basic.yaml`, `examples/tools/*`
+You already have an Agent object and want fast A/B variants. Use the variants builder to derive multiple configurations from a single base Agent.
 
-Run the experiment and write reports to `out/`:
+```python
+from jurykit import build_variant_factory
+
+base_agent = my_existing_agent  # your concrete Agents SDK Agent
+
+make_agent = build_variant_factory(
+    base_agent,
+    {
+        "A": lambda a: a,  # identity/control
+        "B": {"model_settings": {"temperature": 0.0}},  # override example
+    },
+)
+
+agent_a = make_agent("A")
+agent_b = make_agent("B", name="My Treatment Agent")
+```
+
+Wire it into an experiment YAML and run:
+
+```yaml
+experiment: variants-from-existing
+dataset: examples/datasets/basic.yaml
+agent_factory: examples.agent_variants:make_agent
+variants:
+  A: { description: control from base agent }
+  B: { description: treatment lowered temperature and instruction nudge }
+judges:
+  - type: rule
+    checks:
+      - kind: json_schema
+report:
+  formats: [json, html]
+```
 
 ```bash
-uv run -- jurykit run -e examples/experiments/tool_behavior.yaml --report out
+uv run -- jurykit run -e examples/experiments/variants_from_existing.yaml --report out
 ```
 
 Artifacts:
@@ -46,7 +77,7 @@ Artifacts:
 ## Concepts
 
 - Dataset Task: `id`, `user`, `rules`, optional `metadata` to influence synthetic flows
-- Variants: A/B entries that tweak agent behavior via `examples.agent_factory:make_agent`
+- Variants: A/B entries that tweak agent behavior via `examples.agent_factory:make_agent` or a variants builder from an existing Agent
 - Judges: rule checks by default; LLM-style judge for calibration (no network)
 - Tracing: synthetic adapter captures tool calls, tokens, latency, guardrail blocks, delegations
 
@@ -110,7 +141,8 @@ result = run_experiment("examples/experiments/tool_behavior.yaml", "out")
 assert result.passed()
 ```
 
-Objects are exported from `jurykit/__init__.py` for convenience: `run_experiment`, `ExperimentResult`, `Task`, and `AgentFactory`.
+Exports in `jurykit/__init__.py`: `run_experiment`, `ExperimentResult`, `Task`, `AgentFactory`,
+plus variants helpers `build_variant_factory`, `clone_agent`, and types.
 
 ## Development
 
@@ -154,6 +186,7 @@ See tests under `tests/` for contract coverage:
 
 - Tools: `examples/tools/` implement deterministic CRM, email, calendar, and fetch fakes.
 - Agent factory: `examples/agent_factory.py` builds SDK-native `Agent` objects with structured outputs and tool behavior toggles.
+- Variants from an existing Agent: `examples/agent_variants.py` and `examples/experiments/variants_from_existing.yaml`.
 
 ## CI guidance
 

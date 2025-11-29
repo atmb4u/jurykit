@@ -1,0 +1,18 @@
+experiment: variants-from-existing
+dataset: examples/datasets/basic.yaml
+agent_factory: examples.agent_variants:make_agent
+runs: 1
+seed: 7
+variants:
+  A:
+    description: control from base agent
+  B:
+    description: treatment lowered temperature and instruction nudge
+judges:
+  - type: rule
+    checks:
+      - kind: json_schema
+  - type: llm
+report:
+  formats: [json, html]
+

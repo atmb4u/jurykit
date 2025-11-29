@@ -57,6 +57,7 @@ src/jurykit/
   ab/
     __init__.py
     types.py              # AgentFactory Protocol, Task model
+    variants.py           # build_variant_factory, clone_agent helpers for A/B from a base Agent
     metrics.py            # Metrics dataclass and helpers
     judges/
       __init__.py
@@ -80,8 +81,10 @@ examples/
   tools/fake_calendar.py
   tools/fake_fetch.py
   agent_factory.py        # builds Agents SDK Agent with knobs
+  agent_variants.py       # builds A/B variants from an existing Agent via variants API
   datasets/basic.yaml
   experiments/tool_behavior.yaml
+  experiments/variants_from_existing.yaml
 ```
 
 ## 3) Test Strategy Overview
@@ -177,6 +180,70 @@ Examples (for tests):
 - Report includes valid trace links and 3–5 informative samples.
 - CI green: ruff, black check, mypy, pytest with ≥80% coverage.
 
+### Variants API (for Agents SDK engineers)
+
+To quickly derive A/B variants from an existing Agent object, use the small helper API:
+
+- `jurykit.ab.variants.build_variant_factory(base_agent, variations)`
+  - Clones `base_agent` per call, applies the variant (dict overrides or mutator function),
+    then applies any per-call overrides supplied by the experiment spec.
+  - Prefers Pydantic `model_copy` when available; falls back to deep copy + setattr.
+- `jurykit.ab.variants.clone_agent(base_agent)` deep-clones an agent (Pydantic-aware).
+
+Example usage:
+
+```python
+from jurykit import build_variant_factory
+
+base = existing_agent
+make_agent = build_variant_factory(
+    base,
+    {
+        "A": lambda a: a,  # identity
+        "B": {"model_settings": {"temperature": 0.0}},
+    },
+)
+
+agent_b = make_agent("B", name="My B Agent")
+```
+
+Example factory for YAML:
+
+```python
+# examples/agent_variants.py
+from jurykit import build_variant_factory
+from examples.agent_factory import make_agent as base_factory
+
+def make_agent(variant: str, **overrides):
+    base = base_factory("A")
+    variations = {
+        "A": lambda a: a,
+        "B": {"model_settings": {"temperature": 0.0}},
+    }
+    factory = build_variant_factory(base, variations)
+    return factory(variant, **overrides)
+```
+
+Example experiment YAML:
+
+```yaml
+experiment: variants-from-existing
+dataset: examples/datasets/basic.yaml
+agent_factory: examples.agent_variants:make_agent
+runs: 1
+seed: 7
+variants:
+  A: { description: control from base agent }
+  B: { description: treatment lowered temperature and instruction nudge }
+judges:
+  - type: rule
+    checks:
+      - kind: json_schema
+  - type: llm
+report:
+  formats: [json, html]
+```
+
 ### Checklist
 
 - [x] Create `ab` module skeletons and exports in `jurykit/__init__.py` as public API
@@ -188,6 +255,7 @@ Examples (for tests):
 - [x] Implement JSON + HTML reporters
 - [x] Implement CLI and argument parsing
 - [x] Add examples: fake tools, agent factory, dataset, experiment
+- [x] Add variants API (`ab/variants.py`), example factory, and YAML spec
 - [x] Add unit and integration tests listed above
 - [x] Ensure coverage ≥ 80% and CI passes
 
